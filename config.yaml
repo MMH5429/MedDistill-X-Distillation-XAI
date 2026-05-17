@@ -1,0 +1,66 @@
+# MedAlmighty Mini — central config
+# Edit `subsets` to control coverage:
+#   - For SMOKE test: subsets: [pneumoniamnist]
+#   - For FULL run:   keep all 12 below
+
+seed: 42
+
+# Hardware
+device: cuda
+mixed_precision: true        # fp16 on student training
+num_workers: 4
+pin_memory: true
+
+# Image
+image_size: 224              # DINOv2 patch-14 multiple
+imagenet_mean: [0.485, 0.456, 0.406]
+imagenet_std:  [0.229, 0.224, 0.225]
+
+# Teacher
+teacher: dinov2_vits14       # 22M params, fastest
+teacher_feature_dim: 384
+
+# Student
+student: resnet50
+
+# Training
+epochs: 10
+batch_size: 64               # auto-falls back 64 -> 32 -> 16 if OOM
+lr: 0.001
+optimizer: adam
+lr_milestones: [5, 7]
+lr_gamma: 0.1
+val_metric: auc              # used for early-stopping/checkpointing
+
+# Distillation (Hinton 2015)
+distill_temperature: 2.0     # T from MedAlmighty optimal
+distill_alpha: 0.2           # CE weight; KL weight = 1 - alpha
+
+# MedMNIST 2D subsets (12). Comment out lines for partial runs.
+subsets:
+  - pathmnist
+  - chestmnist
+  - dermamnist
+  - octmnist
+  - pneumoniamnist
+  - retinamnist
+  - breastmnist
+  - bloodmnist
+  - tissuemnist
+  - organamnist
+  - organcmnist
+  - organsmnist
+
+# Paths (relative to demo/)
+paths:
+  data:        ./data
+  cache:       ./cache
+  checkpoints: ./checkpoints
+  logs:        ./logs
+  results:     ./results
+
+# Grad-CAM
+gradcam:
+  num_images_per_subset: 3
+  alpha: 0.5
+  colormap: jet
