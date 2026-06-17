@@ -5,8 +5,19 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.multiprocessing as _mp
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
+
+# Kubeflow notebook containers cap /dev/shm at ~64 MB. The default DataLoader
+# sharing strategy ("file_descriptor") passes worker tensors through /dev/shm,
+# which overflows mid-epoch and the kernel SIGKILLs a worker ("Killed"). Route
+# shared tensors through disk-backed temp files instead so multi-worker loading
+# works without the shared-memory cap.
+try:
+    _mp.set_sharing_strategy("file_system")
+except RuntimeError:
+    pass
 
 import medmnist
 from medmnist import INFO
