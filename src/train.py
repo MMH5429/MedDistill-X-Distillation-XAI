@@ -18,6 +18,24 @@ from .student import build_student
 from .utils import auto_tune_batch_size, get_logger, per_subset_paths
 
 
+class _DistillDataset(torch.utils.data.Dataset):
+    """Wrap a base dataset so each item also carries its index-aligned teacher logit.
+
+    Lets distillation use a normal multi-worker DataLoader (fast) instead of a
+    single-threaded per-sample index pass (which was ~70 s/batch on the cluster).
+    """
+    def __init__(self, base, teacher_logits):
+        self.base = base
+        self.t = teacher_logits
+
+    def __len__(self):
+        return len(self.base)
+
+    def __getitem__(self, i):
+        x, y = self.base[i]
+        return x, torch.as_tensor(y), self.t[i]
+
+
 def _sk_auc(y_true, y_score, multilabel: bool) -> float:
     """Use sklearn for a robust AUC that handles edge cases."""
     from sklearn.metrics import roc_auc_score
@@ -99,18 +117,19 @@ def train_student(mode: str, subset: str, cfg: dict) -> dict:
         teacher_logits_train = torch.load(paths["cache_dir"] / "logits_train.pt")
 
     use_amp = bool(cfg.get("mixed_precision", True)) and device == "cuda"
-    scaler = torch.amp.GradScaler("cuda") if use_amp else None
+    scaler = torch.cuda.amp.GradScaler() if use_amp else None
 
     history = {"train_loss": [], "val_auc": [], "val_acc": []}
     best = {"auc": -1.0, "acc": -1.0, "epoch": -1}
 
-    # For distill mode we need per-sample teacher logits; the loader shuffles, so we
-    # rebuild a paired (x, y, t_logits) loader.
+    # For distill mode we need per-sample teacher logits paired with each image.
+    # Wrap the dataset so a normal multi-worker DataLoader yields (x, y, t_logits).
     if mode == "distill":
-        train_ds = train_loader.dataset
-        # Build a parallel dataset: index i maps to train_ds[i]
-        # We'll iterate sequentially by index instead of using shuffled DataLoader.
-        n_train = len(train_ds)
+        distill_ds = _DistillDataset(train_loader.dataset, teacher_logits_train)
+        distill_loader = DataLoader(
+            distill_ds, batch_size=bs, shuffle=True,
+            num_workers=cfg["num_workers"], pin_memory=cfg["pin_memory"],
+            drop_last=False)
 
     t0 = time.time()
     for epoch in range(cfg["epochs"]):
@@ -125,7 +144,7 @@ def train_student(mode: str, subset: str, cfg: dict) -> dict:
                 y = y.to(device, non_blocking=True)
                 optimizer.zero_grad()
                 if use_amp:
-                    with torch.amp.autocast("cuda", dtype=torch.float16):
+                    with torch.cuda.amp.autocast(dtype=torch.float16):
                         logits = model(x)
                         loss = criterion(logits, y)
                     scaler.scale(loss).backward()
@@ -139,28 +158,19 @@ def train_student(mode: str, subset: str, cfg: dict) -> dict:
                 running += loss.item() * x.size(0)
                 n_seen += x.size(0)
         else:
-            # Sequential index pass for distill so we can align teacher logits.
-            perm = torch.randperm(n_train).tolist()
-            iterator = tqdm(range(0, n_train, bs),
+            iterator = tqdm(distill_loader,
                             desc=f"[{subset}|{mode}] epoch {epoch+1}/{cfg['epochs']}")
-            for start in iterator:
-                idx = perm[start:start + bs]
-                xs, ys = [], []
-                for i in idx:
-                    xi, yi = train_ds[i]
-                    xs.append(xi)
-                    ys.append(torch.as_tensor(yi))
-                x = torch.stack(xs, 0).to(device, non_blocking=True)
-                y = torch.stack(ys, 0)
+            for x, y, t_logits in iterator:
+                x = x.to(device, non_blocking=True)
                 if multilabel:
                     y = y.float().to(device)
                 else:
                     y = y.squeeze(-1).long().to(device)
-                t_logits = teacher_logits_train[idx].to(device)
+                t_logits = t_logits.to(device, non_blocking=True)
 
                 optimizer.zero_grad()
                 if use_amp:
-                    with torch.amp.autocast("cuda", dtype=torch.float16):
+                    with torch.cuda.amp.autocast(dtype=torch.float16):
                         s_logits = model(x)
                         loss = criterion(s_logits, t_logits, y)
                     scaler.scale(loss).backward()
