@@ -1,0 +1,11 @@
+cache/
+checkpoints/
+logs/
+data/
+__pycache__/
+*.pyc
+*.pt
+*.npz
+.ipynb_checkpoints/
+.venv/
+venv/
