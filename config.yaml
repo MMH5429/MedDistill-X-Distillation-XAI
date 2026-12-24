@@ -8,8 +8,8 @@ seed: 42
 # Hardware
 device: cuda
 mixed_precision: true        # fp16 on student training
-num_workers: 4
-pin_memory: true
+num_workers: 2
+pin_memory: false
 
 # Image
 image_size: 224              # DINOv2 patch-14 multiple
@@ -51,7 +51,7 @@ subsets:
   - organcmnist
   - organsmnist
 
-# Paths (relative to demo/)
+# Paths (relative to the repository root)
 paths:
   data:        ./data
   cache:       ./cache
