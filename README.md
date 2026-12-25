@@ -116,3 +116,7 @@ For a quick trial of everything except the router, set `subsets: [breastmnist]` 
 ## Credits
 
 MedDistill-X is joint work by Mrinaal M Harihar, Raksha R, Risha and Rishabh Singh, guided by Dr. Niharika P Kumar, at RV Institute of Technology and Management, Bengaluru.
+
+## About the commit history
+
+This project was moved into git in December 2026. Earlier commits were rebuilt from the original files and backups, and are dated by when each file was last saved. Commits containing teammates' work say so.
